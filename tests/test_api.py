@@ -34,7 +34,12 @@ def client(trained_pipeline):
 def test_health_reports_loaded_model(client):
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "model_loaded": True, "model_version": "test:fixture"}
+    assert response.json() == {
+        "status": "ok",
+        "model_loaded": True,
+        "model_version": "test:fixture",
+        "app_version": client.app.version,
+    }
 
 
 def test_predict_returns_valid_probability(client):
