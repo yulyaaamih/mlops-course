@@ -115,23 +115,31 @@ def reload() -> HealthResponse:
 
 @app.post("/predict/batch", response_model=BatchPrediction, tags=["inference"])
 def predict_batch(request: BatchRequest) -> BatchPrediction:
-    params = load_params()
-    threshold = params["evaluate"]["threshold"]
-    if not holder.loaded:
-        raise HTTPException(status_code=503, detail="Модель не загружена")
+    start = time.perf_counter()
+    try:
+        params = load_params()
+        threshold = params["evaluate"]["threshold"]
+        if not holder.loaded:
+            raise HTTPException(status_code=503, detail="Модель не загружена")
 
-    df = pd.DataFrame([c.model_dump() for c in request.items])[feature_columns(params)]
-    probas = holder.model.predict_proba(df)[:, 1]
-    predictions = [
-        Prediction(
-            churn_probability=round(float(p), 6),
-            churn=int(p >= threshold),
-            threshold=threshold,
-            model_version=holder.version,
-        )
-        for p in probas
-    ]
-    return BatchPrediction(predictions=predictions, count=len(predictions))
+        df = pd.DataFrame([c.model_dump() for c in request.items])[feature_columns(params)]
+        probas = holder.model.predict_proba(df)[:, 1]
+        predictions = [
+            Prediction(
+                churn_probability=round(float(p), 6),
+                churn=int(p >= threshold),
+                threshold=threshold,
+                model_version=holder.version,
+            )
+            for p in probas
+        ]
+        REQUESTS.labels("predict_batch", "ok").inc()
+        return BatchPrediction(predictions=predictions, count=len(predictions))
+    except HTTPException:
+        REQUESTS.labels("predict_batch", "error").inc()
+        raise
+    finally:
+        LATENCY.labels("predict_batch").observe(time.perf_counter() - start)
 
 
 @app.post("/explain", response_model=Explanation, tags=["inference"])
