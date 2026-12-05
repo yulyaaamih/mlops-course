@@ -59,6 +59,7 @@ def health() -> HealthResponse:
         status="ok" if holder.loaded else "degraded",
         model_loaded=holder.loaded,
         model_version=holder.version,
+        app_version=app.version,
     )
 
 

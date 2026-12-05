@@ -61,6 +61,7 @@ class HealthResponse(BaseModel):
     status: Literal["ok", "degraded"]
     model_loaded: bool
     model_version: str
+    app_version: Optional[str]
 
 
 class FeatureContribution(BaseModel):
