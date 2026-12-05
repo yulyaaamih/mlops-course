@@ -389,6 +389,14 @@ make serve
 
 ## Docker
 
+Запуск опубликованного образа:
+
+```bash
+docker run --rm -p 8000:8000 ghcr.io/yulyaaamih/mlops-course:1.0.0
+```
+
+Локальная сборка:
+
 ```bash
 docker build -f docker/Dockerfile -t churn-service:local .
 docker run --rm -p 8000:8000 churn-service:local
