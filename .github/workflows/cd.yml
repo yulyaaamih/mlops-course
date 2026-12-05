@@ -67,3 +67,24 @@ jobs:
           done
           curl -sf localhost:8000/health | grep -q '"model_loaded":true'
           docker rm -f check
+
+      - name: Собрать SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+
+      - name: Приложить SBOM к релизу
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.spdx.json
+
+      - name: Проверить размер образа
+        run: |
+          IMAGE=$(echo "${{ steps.meta.outputs.tags }}" | head -1)
+          SIZE=$(docker image inspect "$IMAGE" --format='{{.Size}}')
+          MB=$((SIZE / 1024 / 1024))
+          echo "размер образа: ${MB} МБ"
+          test "$MB" -lt 500 || { echo "образ вырос больше 500 МБ"; exit 1; }
