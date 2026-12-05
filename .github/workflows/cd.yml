@@ -46,14 +46,14 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha
 
-      - uses: docker/build-push-action@v5
+      - name: Собрать образ для проверки
+        uses: docker/build-push-action@v5
         with:
           context: .
           file: docker/Dockerfile
-          push: true
-          platforms: linux/amd64,linux/arm64
+          load: true
+          platforms: linux/amd64
           tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -68,6 +68,14 @@ jobs:
           curl -sf localhost:8000/health | grep -q '"model_loaded":true'
           docker rm -f check
 
+      - name: Проверить размер образа
+        run: |
+          IMAGE=$(echo "${{ steps.meta.outputs.tags }}" | head -1)
+          SIZE=$(docker image inspect "$IMAGE" --format='{{.Size}}')
+          MB=$((SIZE / 1024 / 1024))
+          echo "размер образа: ${MB} МБ"
+          test "$MB" -lt 500 || { echo "образ вырос больше 500 МБ"; exit 1; }
+
       - name: Собрать SBOM
         uses: anchore/sbom-action@v0
         with:
@@ -81,10 +89,14 @@ jobs:
           name: sbom
           path: sbom.spdx.json
 
-      - name: Проверить размер образа
-        run: |
-          IMAGE=$(echo "${{ steps.meta.outputs.tags }}" | head -1)
-          SIZE=$(docker image inspect "$IMAGE" --format='{{.Size}}')
-          MB=$((SIZE / 1024 / 1024))
-          echo "размер образа: ${MB} МБ"
-          test "$MB" -lt 500 || { echo "образ вырос больше 500 МБ"; exit 1; }
+      - name: Опубликовать образ
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
