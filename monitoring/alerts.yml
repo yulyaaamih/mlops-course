@@ -19,6 +19,17 @@ groups:
           summary: "p95 latency превысил 500 мс"
           action: "Смотреть размер батчей и загрузку CPU контейнера"
 
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(prediction_requests_total{status="error"}[5m]))
+            / clamp_min(sum(rate(prediction_requests_total[5m])), 0.001) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Доля ошибок предсказания больше 5 % за 5 минут"
+          action: "Проверить /health и model_loaded, смотреть логи api по запросам с кодом 5xx"
+
       - alert: ErrorBudgetBurningFast
         expr: |
           (1 - (
