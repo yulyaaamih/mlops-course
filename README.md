@@ -585,6 +585,46 @@ flowchart LR
 - `/reload` без MLflow выполнялся 4 мин 6 с. Клиент MLflow повторяет запрос к недоступному серверу несколько раз с растущей паузой. Столько же займёт старт api при недоступном MLflow.
 - После `docker compose start mlflow` и `/reload` сервис вернулся на `registry:churn-classifier@champion/v1`.
 
+## Мониторинг дрейфа
+
+`make drift` генерирует данные следующего квартала (`data/raw/fresh.csv`, 5000 строк)
+и сравнивает их с `data/processed/train.csv` через Evidently. Результат:
+[reports/drift.html](reports/drift.html) для просмотра,
+[reports/drift.json](reports/drift.json) для автоматики.
+
+### Изменение данных
+
+| показатель | train | fresh |
+|---|---|---|
+| среднее `monthly_charges` | 58.11 | 75.73 |
+| среднее `num_support_calls` | 1.09 | 1.70 |
+| доля `internet_service = fiber` | 0.419 | 0.584 |
+| доля оттока | 0.206 | 0.312 |
+
+### Обнаруженный дрейф
+
+Дрейф найден в 4 признаках из 11 (доля 0.36): `internet_service`, `monthly_charges`,
+`num_support_calls`, `total_charges`. Порог дрейфа набора данных в Evidently 0.5,
+поэтому `dataset_drift: false`.
+
+### Качество модели на новых данных
+
+Модель `models/model.joblib`, обученная на старых данных, порог 0.252.
+
+| данные | строк | ROC-AUC | PR-AUC | F1 |
+|---|---|---|---|---|
+| test, старое распределение | 4000 | 0.8075 | 0.5286 | 0.5349 |
+| fresh, новое распределение | 5000 | 0.7884 | 0.6451 | 0.6004 |
+
+- ROC-AUC снизился на 0.0191, до 0.7884. Это выше порога gate `min_roc_auc: 0.75`.
+- PR-AUC и F1 выросли, потому что доля оттока выросла с 0.21 до 0.31. Эти метрики зависят
+  от доли положительного класса, поэтому сравнивать их между выборками с разной долей
+  оттока нельзя. Падение качества показывает ROC-AUC.
+
+Качество по сегментам на test: [reports/SEGMENTS.md](reports/SEGMENTS.md). Gate в
+`src/evaluate.py` падает, если в сегменте больше 200 строк ROC-AUC ниже
+`min_roc_auc_segment`.
+
 ## Правила проекта
 
 1. **Никаких абсолютных путей.** Только `src.config.resolve()`.
