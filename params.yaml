@@ -51,6 +51,7 @@ train:
 evaluate:
   threshold: 0.252
   min_roc_auc: 0.75
+  min_roc_auc_segment: 0.70
 
 validate:
   min_rows: 5000

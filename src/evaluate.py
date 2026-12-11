@@ -12,7 +12,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.metrics import roc_curve
+from sklearn.metrics import roc_auc_score, roc_curve
 from sklearn.pipeline import Pipeline
 
 from src.config import load_params, resolve
@@ -23,6 +23,9 @@ log = setup_logging()
 
 EVAL_METRICS_PATH = "reports/eval_metrics.json"
 ROC_PATH = "reports/roc.json"
+SEGMENT_MIN_SIZE = 200
+TENURE_BINS = [0, 12, 48, float("inf")]
+TENURE_LABELS = ["до 12 мес", "12-48 мес", "48 мес и больше"]
 
 
 def predict(model: Pipeline, X: pd.DataFrame, threshold: float) -> tuple[np.ndarray, np.ndarray]:
@@ -48,6 +51,29 @@ def is_quality_ok(metrics: dict[str, float], min_roc_auc: float) -> bool:
     return True
 
 
+def is_segments_ok(X: pd.DataFrame, y: pd.Series, proba: np.ndarray, min_roc_auc: float) -> bool:
+    splits = {
+        "contract_type": X["contract_type"],
+        "internet_service": X["internet_service"],
+        "tenure": pd.cut(X["tenure_months"], bins=TENURE_BINS, labels=TENURE_LABELS, right=False),
+    }
+    proba = pd.Series(proba, index=y.index)
+    ok = True
+    for name, by in splits.items():
+        for segment, idx in y.groupby(by, observed=True).groups.items():
+            if len(idx) <= SEGMENT_MIN_SIZE or y[idx].nunique() < 2:
+                continue
+            auc = roc_auc_score(y[idx], proba[idx])
+            if auc < min_roc_auc:
+                log.error("ROC-AUC %.4f в сегменте %s=%s ниже порога %.4f", auc, name, segment, min_roc_auc)
+                ok = False
+    if ok:
+        log.info(
+            "ROC-AUC во всех сегментах больше %s строк не ниже порога %.4f", SEGMENT_MIN_SIZE, min_roc_auc
+        )
+    return ok
+
+
 def main() -> None:
     params = load_params()
     cfg = params["evaluate"]
@@ -71,7 +97,12 @@ def main() -> None:
     save_roc_curve(y_test, proba, resolve(ROC_PATH))
 
     # 6. Проверка порога качества: ниже min_roc_auc — выход с кодом 1
-    if not is_quality_ok(metrics, cfg["min_roc_auc"]):
+    quality_ok = is_quality_ok(metrics, cfg["min_roc_auc"])
+
+    # 7. Проверка порога в сегментах: хотя бы один ниже min_roc_auc_segment — выход с кодом 1
+    segments_ok = is_segments_ok(X_test, y_test, proba, cfg["min_roc_auc_segment"])
+
+    if not (quality_ok and segments_ok):
         sys.exit(1)
 
 
